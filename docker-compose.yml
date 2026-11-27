@@ -1,0 +1,21 @@
+services:
+  sms-relay:
+    build: .
+    image: sms-relay:latest
+    container_name: sms-relay
+    restart: unless-stopped
+    environment:
+      SMS_HOST: 0.0.0.0
+      SMS_PORT: 18765
+      # Token comes from .env (see .env.example). Never commit .env.
+      SMS_TOKEN: ${SMS_TOKEN:?set SMS_TOKEN in .env}
+      SMS_INBOX: /data/inbox.jsonl
+    # Bound to localhost only: put nginx/Caddy in front for HTTPS.
+    # The host's reverse proxy forwards /sms to 127.0.0.1:18765.
+    ports:
+      - "127.0.0.1:18765:18765"
+    volumes:
+      - sms-data:/data
+
+volumes:
+  sms-data:
