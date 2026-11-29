@@ -10,6 +10,12 @@ services:
       # Token comes from .env (see .env.example). Never commit .env.
       SMS_TOKEN: ${SMS_TOKEN:?set SMS_TOKEN in .env}
       SMS_INBOX: /data/inbox.jsonl
+      # TOTP (2FA) secrets live in /data/totp.json (chmod 600, never commit).
+      # Put the file in the sms-data volume, or bind-mount your own.
+      SMS_TOTP_FILE: /data/totp.json
+      # Optional: a separate token for the /2fa endpoints (falls back to
+      # SMS_TOKEN when unset). Set SMS_2FA_TOKEN in .env to use it.
+      # SMS_2FA_TOKEN: ${SMS_2FA_TOKEN:-}
     # Bound to localhost only: put nginx/Caddy in front for HTTPS.
     # The host's reverse proxy forwards /sms to 127.0.0.1:18765.
     ports:

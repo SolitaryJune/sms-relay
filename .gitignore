@@ -1,3 +1,7 @@
 .env
 __pycache__/
 *.pyc
+# Secrets / runtime state — never commit.
+token
+totp.json
+inbox.jsonl

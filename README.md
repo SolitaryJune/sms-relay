@@ -3,6 +3,10 @@
 Forward iPhone SMS verification codes to your own server, and let other AIs
 (or scripts) read them back over HTTPS — so you stop pasting codes by hand.
 
+It also serves TOTP (authenticator) codes from secrets you store on the
+server, so AIs can fetch a current 2FA code without you retyping a
+30-second code from your phone.
+
 ## How it works
 
 ```
@@ -21,6 +25,10 @@ The receiver is a single Python file with zero dependencies. It stores
 messages in a local JSONL inbox (last 500 by default) and extracts the
 verification code from the text (matches 验证码 / 校验码 / 动态码 / code
 followed by 4–8 digits, otherwise the first 4–8 digit run).
+
+TOTP codes are computed on the fly (RFC 6238, stdlib `hmac`/`hashlib`)
+from secrets in `totp.json` — the server never stores the codes, only the
+secrets, and each code is valid for 30 seconds.
 
 ## Quick start (Docker Compose)
 
@@ -55,6 +63,8 @@ for HTTPS (see below).
 | `SMS_TOKEN_FILE` | `./token` | Path to a file containing the token |
 | `SMS_INBOX` | `./inbox.jsonl` | Path to the message store |
 | `SMS_MAX_KEEP` | `500` | Max messages retained |
+| `SMS_TOTP_FILE` | `./totp.json` | TOTP secrets file (see below) |
+| `SMS_2FA_TOKEN` | — | Token for the `/2fa` endpoints; if unset, falls back to `SMS_TOKEN` |
 
 ## API
 
@@ -102,6 +112,71 @@ fresh — verification codes usually expire in 5–15 minutes.
 ### `GET /sms/health` — health check (no token needed)
 
 Returns `{"ok": true}`.
+
+### `GET /2fa/list?token=…` — list configured TOTP accounts
+
+```bash
+curl 'https://sms.example.com/sms/2fa/list?token=<TOKEN>'
+```
+
+Response:
+
+```json
+{"ok": true, "count": 2, "accounts": [
+{"id": "google-example", "issuer": "Google", "name": "example@gmail.com"},
+{"id": "github-example", "issuer": "GitHub", "name": "12345678"}
+]}
+```
+
+Lists only the account labels — no secrets, no codes.
+
+### `GET /2fa?token=…&account=<id>` — current TOTP code for one account
+
+```bash
+curl 'https://sms.example.com/sms/2fa?token=<TOKEN>&account=google-example'
+```
+
+Response:
+
+```json
+{"ok": true, "account": "google-example", "issuer": "Google",
+"name": "example@gmail.com", "code": "123456", "valid_for": 18, "period": 30}
+```
+
+`code` is the current 6-digit TOTP code; `valid_for` is how many seconds
+remain before it rolls over. Use the `id` from `/2fa/list` (the full account
+name also works as a fallback). Unknown account → `404`; missing
+`account` → `400`; wrong token → `403`.
+
+## TOTP (2FA) setup
+
+Create a `totp.json` next to `server.py` (chmod 600, **never commit it**):
+
+```json
+[
+{"id": "google-example", "issuer": "Google", "name": "example@gmail.com",
+"secret": "JBSWY3DPEHPK3PXP", "digits": 6, "period": 30, "algorithm": "SHA1"}
+]
+```
+
+- `secret` is the base32 TOTP secret — the same value your authenticator
+app holds. `digits` (6 or 8), `period` (usually 30) and `algorithm`
+(`SHA1`/`SHA256`/`SHA512`) come from the account's TOTP setup.
+- `id` is a short unique slug you choose; it is what `/2fa` takes.
+
+How to get the secrets out of Google Authenticator: in the app, use the
+export-accounts flow (it shows one QR code per batch). Each QR encodes an
+`otpauth-migration://offline?data=…` URL whose `data` is a base64 protobuf
+holding the secrets. Decode the QR, base64-decode `data`, and parse the
+protobuf (`OtpParameters`: field 1 = secret bytes, field 2 = name,
+field 3 = issuer). One account per entry; deduplicate by secret if the
+same account was exported twice.
+
+Because TOTP secrets are long-lived credentials (a leaked secret generates
+valid codes indefinitely, until you rotate it at the provider), keep
+`totp.json` at `600` and, if you share the service with other AIs, set a
+separate `SMS_2FA_TOKEN` for the `/2fa` endpoints so the SMS token alone
+cannot read 2FA codes.
 
 ## iOS Shortcut setup
 
@@ -153,6 +228,9 @@ Share it only with the AIs / people that need it, and rotate it if it leaks.
 token. Bind it to localhost and proxy through nginx/Caddy.
 - The inbox keeps the last 500 messages on disk; codes are short-lived, but
 treat the file as sensitive.
+- `totp.json` holds long-lived TOTP secrets: keep it `chmod 600`, never
+commit it, and consider a separate `SMS_2FA_TOKEN` for the `/2fa`
+endpoints (see TOTP setup above).
 
 ## License
 
